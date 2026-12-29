@@ -143,6 +143,13 @@
                         <div class="empty">Waiting for telemetry...</div>
                     </div>
                 </article>
+                <article class="panel">
+                    <div class="panel-title">Workload by Analyst</div>
+                    <div class="workload-list" id="workloadByAnalyst">
+                        <div class="empty">No cases assigned yet.</div>
+                    </div>
+                    <p class="panel-note">Open case load per analyst. Assign cases from the Incident War Room.</p>
+                </article>
             </div>
         </section>
 
@@ -178,6 +185,10 @@
                     <select id="typeFilter">
                         <option value="">All alert types</option>
                     </select>
+                    <select id="assigneeFilter">
+                        <option value="">All assignees</option>
+                        <option value="unassigned">Unassigned</option>
+                    </select>
                     <input id="searchFilter" type="search" placeholder="Search alert ID or IP">
                 </div>
                 <div class="table-wrap large-table">
@@ -193,11 +204,12 @@
                                 <th>Severity</th>
                                 <th>MITRE Tactic</th>
                                 <th>Status</th>
+                                <th>Assigned To</th>
                                 <th>Actions</th>
                             </tr>
                         </thead>
                         <tbody id="alertsTableBody">
-                            <tr><td colspan="10" class="empty">No alerts loaded.</td></tr>
+                            <tr><td colspan="11" class="empty">No alerts loaded.</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -239,6 +251,7 @@
                         <div class="detail-box"><span>Source IP</span><strong id="detailSource">-</strong></div>
                         <div class="detail-box"><span>Destination IP</span><strong id="detailDest">-</strong></div>
                         <div class="detail-box"><span>Status</span><strong id="detailStatus">-</strong></div>
+                        <div class="detail-box"><span>Assigned To</span><strong id="detailAssignee">Unassigned</strong></div>
                         <div class="detail-box"><span>Reputation Score</span><strong id="detailReputation">0</strong></div>
                     </div>
 
@@ -283,6 +296,10 @@
                         </div>
                     </article>
                     <div class="case-actions">
+                        <select id="assignSelect">
+                            <option value="">Unassigned</option>
+                        </select>
+                        <button class="ghost-btn" id="assignBtn" type="button">Update Assignment</button>
                         <select id="statusSelect">
                             <option value="new">New</option>
                             <option value="investigating">Investigating</option>

@@ -3,6 +3,7 @@
 // FEATURE ADDED: Shift Handoff Report
 // FEATURE ADDED: Response Playbook Checklist
 // FEATURE ADDED: Sigma Rule Generator
+// FEATURE ADDED: Analyst Assignment & Workload
 
 const ALERT_TYPES = [
     "brute_force",
@@ -48,6 +49,7 @@ let activeWorkspaceId = "command-center";
 let statsCache = null;
 let statsCacheTime = 0;
 let searchTimeout = null;
+let socAnalysts = [];
 let sparkHistory = {
     total: [4, 5, 6, 5, 7, 8, 8, 9],
     critical: [1, 1, 2, 1, 2, 3, 2, 3],
@@ -286,6 +288,7 @@ function alertQueryString() {
     const severity = $("#severityFilter")?.value || "";
     const status = $("#statusFilter")?.value || "";
     const alertType = $("#typeFilter")?.value || "";
+    const assignee = $("#assigneeFilter")?.value || "";
     const search = $("#searchFilter")?.value || "";
     if (severity) {
         params.set("severity", severity);
@@ -295,6 +298,9 @@ function alertQueryString() {
     }
     if (alertType) {
         params.set("alert_type", alertType);
+    }
+    if (assignee) {
+        params.set("assigned_to", assignee);
     }
     if (search.trim()) {
         params.set("search", search.trim());
@@ -329,6 +335,7 @@ async function loadStats(force = false) {
         currentStats = statsCache;
         renderMetrics(currentStats);
         renderCharts(currentStats);
+        renderWorkload(currentStats);
         return currentStats;
     }
     const payload = await apiFetch("/api/stats");
@@ -340,6 +347,7 @@ async function loadStats(force = false) {
     currentStats = payload;
     renderMetrics(currentStats);
     renderCharts(currentStats);
+    renderWorkload(currentStats);
     return currentStats;
 }
 
@@ -514,7 +522,7 @@ function renderAlertTable() {
         return;
     }
     if (!filteredAlerts.length) {
-        body.innerHTML = '<tr><td colspan="10" class="empty">No alerts match the current filters.</td></tr>';
+        body.innerHTML = '<tr><td colspan="11" class="empty">No alerts match the current filters.</td></tr>';
         return;
     }
     body.innerHTML = filteredAlerts.map(renderAlertRow).join("");
@@ -538,6 +546,7 @@ function renderAlertRow(alert) {
             <td>${severityBadge(alert.severity)}</td>
             <td>${escapeHtml(alert.mitre_tactic || "Unclassified")}</td>
             <td>${statusBadge(alert.status)}</td>
+            <td>${alert.assigned_to ? escapeHtml(alert.assigned_to) : '<span class="muted-text">Unassigned</span>'}</td>
             <td><button class="ghost-btn" type="button">Investigate</button></td>
         </tr>
     `;
@@ -600,6 +609,8 @@ function renderInvestigation(alert) {
     $("#detailSource").textContent = alert.source_ip;
     $("#detailDest").textContent = alert.dest_ip;
     $("#detailStatus").textContent = alert.status;
+    $("#detailAssignee").textContent = alert.assigned_to || "Unassigned";
+    syncAssignSelect(alert.assigned_to || "");
     $("#detailReputation").textContent = alert.reputation_score || 0;
     $("#detailRawLog").textContent = alert.raw_log;
     $("#analystNotes").value = alert.analyst_notes || "";
@@ -1571,6 +1582,111 @@ function updateLocalAlert(updatedAlert) {
     }
 }
 
+/** Load the SOC analyst roster and build assignment controls. */
+async function loadAnalystRoster() {
+    const payload = await apiFetch("/api/analysts");
+    socAnalysts = (payload && payload.analysts) || [];
+    populateAssignControls();
+}
+
+/** Populate the War Room assign dropdown and the feed assignee filter. */
+function populateAssignControls() {
+    const assignSelect = $("#assignSelect");
+    if (assignSelect) {
+        const current = assignSelect.value;
+        assignSelect.innerHTML = ['<option value="">Unassigned</option>']
+            .concat(socAnalysts.map(function renderOption(name) {
+                return `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`;
+            }))
+            .join("");
+        assignSelect.value = current;
+    }
+    const assigneeFilter = $("#assigneeFilter");
+    if (assigneeFilter) {
+        const current = assigneeFilter.value;
+        assigneeFilter.innerHTML = ['<option value="">All assignees</option>', '<option value="unassigned">Unassigned</option>']
+            .concat(socAnalysts.map(function renderOption(name) {
+                return `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`;
+            }))
+            .join("");
+        assigneeFilter.value = current;
+    }
+}
+
+/** Set the assign dropdown to a value, adding it as an option when off-roster. */
+function syncAssignSelect(value) {
+    const assignSelect = $("#assignSelect");
+    if (!assignSelect) {
+        return;
+    }
+    if (value && !socAnalysts.includes(value)) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = value;
+        assignSelect.appendChild(option);
+    }
+    assignSelect.value = value || "";
+}
+
+/** Assign or unassign the selected alert to an analyst. */
+async function assignSelectedAlert(event) {
+    if (!selectedAlertId) {
+        return;
+    }
+    const analyst = $("#assignSelect").value;
+    await withButtonLoading(event.currentTarget, "SAVING...", async function runAssignment() {
+        const payload = await apiFetch(`/api/assign/${encodeURIComponent(selectedAlertId)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ assigned_to: analyst })
+        });
+        if (!payload) {
+            return;
+        }
+        updateLocalAlert(payload.alert);
+        $("#detailAssignee").textContent = payload.alert.assigned_to || "Unassigned";
+        statsCache = null;
+        renderAlertTable();
+        await loadStats(true);
+        await loadTimeline(selectedAlertId);
+        renderCaseQueue();
+        showToast(analyst ? `Assigned to ${analyst}.` : "Case unassigned.", "success");
+    }, "SAVED ✓");
+}
+
+/** Render the Command Center workload-by-analyst panel from stats. */
+function renderWorkload(stats) {
+    const container = $("#workloadByAnalyst");
+    if (!container) {
+        return;
+    }
+    const workload = (stats && stats.workload_by_analyst) || { assigned: [], unassigned_open: 0, unassigned_total: 0 };
+    const assigned = workload.assigned || [];
+    const maxOpen = Math.max.apply(null, assigned.map(function openValue(row) { return row.open; }).concat([1]));
+    const rows = assigned.map(function renderRow(row) {
+        const width = Math.max(4, Math.round((row.open / maxOpen) * 100));
+        return `
+            <div class="workload-row">
+                <span>${escapeHtml(row.analyst)}</span>
+                <strong class="mono">${row.open} open</strong>
+                <div class="workload-bar"><i style="width:${width}%"></i></div>
+                <small>${row.total} total</small>
+            </div>
+        `;
+    });
+    if (workload.unassigned_total) {
+        rows.push(`
+            <div class="workload-row unassigned">
+                <span>Unassigned</span>
+                <strong class="mono">${workload.unassigned_open} open</strong>
+                <div class="workload-bar"><i style="width:${Math.max(4, Math.round((workload.unassigned_open / maxOpen) * 100))}%"></i></div>
+                <small>${workload.unassigned_total} total</small>
+            </div>
+        `);
+    }
+    container.innerHTML = rows.join("") || '<div class="empty">No cases assigned yet.</div>';
+}
+
 /** Classify the selected alert with MITRE ATT&CK mapping. */
 async function classifySelectedAlert(event) {
     if (!selectedAlertId) {
@@ -1780,6 +1896,7 @@ function alertMatchesCurrentFilters(alert) {
     const severity = $("#severityFilter")?.value || "";
     const status = $("#statusFilter")?.value || "";
     const alertType = $("#typeFilter")?.value || "";
+    const assignee = $("#assigneeFilter")?.value || "";
     const search = ($("#searchFilter")?.value || "").trim().toLowerCase();
     if (severity && alert.severity !== severity) {
         return false;
@@ -1788,6 +1905,12 @@ function alertMatchesCurrentFilters(alert) {
         return false;
     }
     if (alertType && alert.alert_type !== alertType) {
+        return false;
+    }
+    if (assignee === "unassigned" && (alert.assigned_to || "")) {
+        return false;
+    }
+    if (assignee && assignee !== "unassigned" && alert.assigned_to !== assignee) {
         return false;
     }
     if (search) {
@@ -1827,6 +1950,7 @@ function bindEvents() {
     $("#severityFilter").addEventListener("change", loadFilteredAlerts);
     $("#statusFilter").addEventListener("change", loadFilteredAlerts);
     $("#typeFilter").addEventListener("change", loadFilteredAlerts);
+    $("#assigneeFilter").addEventListener("change", loadFilteredAlerts);
     $("#searchFilter").addEventListener("input", function handleSearchInput() {
         window.clearTimeout(searchTimeout);
         searchTimeout = window.setTimeout(loadAlertFeed, 300);
@@ -1834,6 +1958,7 @@ function bindEvents() {
     $("#classifyBtn").addEventListener("click", classifySelectedAlert);
     $("#enrichBtn").addEventListener("click", enrichSelectedAlert);
     $("#saveNotesBtn").addEventListener("click", saveSelectedNotes);
+    $("#assignBtn").addEventListener("click", assignSelectedAlert);
     $("#updateStatusBtn").addEventListener("click", updateSelectedStatus);
     $("#exportBtn").addEventListener("click", exportSelectedInvestigation);
     $("#reportExportBtn").addEventListener("click", exportSelectedInvestigation);
@@ -1876,6 +2001,7 @@ async function initDashboard() {
     bindWorkspaceNavigation();
     bindEvents();
     startSecondBySecondMonitoring();
+    await loadAnalystRoster();
     await refreshDashboard();
     showWorkspace(activeWorkspaceId);
 }

@@ -13,11 +13,12 @@ The interface is a single page split into focused workspaces. Picking a module f
 
 - Generates realistic but safe SOC alert logs and ingests them into SQLite
 - Serves a Flask + SQLAlchemy API behind a single-page dashboard
-- Filters the alert queue by severity, status, type, source IP, destination IP, or alert ID
+- Filters the alert queue by severity, status, type, source IP, destination IP, alert ID, or assigned analyst
 - Maps each alert type to a MITRE ATT&CK tactic and technique
 - Enriches source IPs through VirusTotal when a key is set, with a clean fallback when it is not
 - Stores analyst notes, investigation summaries, and a per-case timeline
 - Moves cases through new, investigating, escalated, and closed, stamping the close time
+- Assigns cases to analysts from a shared roster and tracks the open workload for each one
 - Tracks mean time to detect and mean time to respond from real status changes
 - Correlates related alerts by source IP, tactic, and type, and flags likely coordinated activity
 - Builds an eight-hour shift handoff report
@@ -107,13 +108,15 @@ The suite runs against an isolated temporary database and never makes outbound c
 | Method | Endpoint | Description |
 | --- | --- | --- |
 | GET | `/api/health` | Liveness check with database status and alert count |
-| GET | `/api/alerts` | Alerts with severity, status, type, and search filters |
+| GET | `/api/alerts` | Alerts with severity, status, type, assignee, and search filters |
 | GET | `/api/alerts/<alert_id>` | Full details for one alert |
 | POST | `/api/classify/<alert_id>` | Save MITRE ATT&CK tactic, technique, and description |
 | POST | `/api/enrich/<alert_id>` | Run VirusTotal enrichment or the no-key fallback |
 | POST | `/api/update_status/<alert_id>` | Update status and set `closed_at` when closed |
 | POST | `/api/update_notes/<alert_id>` | Save analyst notes and investigation summary |
-| GET | `/api/stats` | Metrics, distributions, top IPs, and latest alerts |
+| GET | `/api/analysts` | List the SOC analyst roster used for assignment |
+| POST | `/api/assign/<alert_id>` | Assign an analyst to a case, or clear the assignment |
+| GET | `/api/stats` | Metrics, distributions, top IPs, workload by analyst, and latest alerts |
 | GET | `/api/timeline/<alert_id>` | Case timeline events |
 | GET | `/api/export/<alert_id>` | Investigation export as JSON |
 | POST | `/api/simulate_alert` | Create one new safe simulated alert for live mode |

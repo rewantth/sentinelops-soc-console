@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 from flask import Flask, jsonify, render_template, request
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_
 
 from database import db, init_database
 from generate_alerts import build_alert
@@ -29,6 +29,15 @@ ANALYST_NAME = os.getenv("ANALYST_NAME", "Rewantth Babh Vadlakonda")
 PLACEHOLDER_API_KEYS = {"your_key_here", "your_api_key_here", "changeme", ""}
 VALID_STATUSES = {"new", "investigating", "escalated", "closed"}
 VALID_SEVERITIES = {"low", "medium", "high", "critical"}
+OPEN_STATUSES = ["new", "investigating", "escalated"]
+MAX_ANALYST_NAME = 120
+SOC_ANALYSTS = [
+    "Rewantth Babh Vadlakonda",
+    "Priya Nair",
+    "Marcus Lee",
+    "Sofia Alvarez",
+    "Daniel Okafor",
+]
 SIGMA_LOGSOURCES = {
     "brute_force": {"category": "authentication", "product": "windows"},
     "port_scan": {"category": "network", "product": "zeek"},
@@ -267,6 +276,7 @@ def api_alerts():
     severity = request.args.get("severity", "").strip().lower()
     status = request.args.get("status", "").strip().lower()
     alert_type = request.args.get("alert_type", "").strip()
+    assigned_to = request.args.get("assigned_to", "").strip()
     search = request.args.get("search", "").strip()
 
     if severity:
@@ -275,6 +285,11 @@ def api_alerts():
         query = query.filter(Alert.status == status)
     if alert_type:
         query = query.filter(Alert.alert_type == alert_type)
+    if assigned_to:
+        if assigned_to.lower() == "unassigned":
+            query = query.filter(or_(Alert.assigned_to == "", Alert.assigned_to.is_(None)))
+        else:
+            query = query.filter(Alert.assigned_to == assigned_to)
     if search:
         like = f"%{search}%"
         query = query.filter(or_(Alert.alert_id.ilike(like), Alert.source_ip.ilike(like), Alert.dest_ip.ilike(like)))
@@ -419,6 +434,68 @@ def api_update_notes(alert_id):
     return jsonify({"message": "Notes saved.", "alert": alert.to_dict()})
 
 
+@app.route("/api/analysts")
+def api_analysts():
+    """Return the SOC analyst roster used for case assignment."""
+    return jsonify({"analysts": SOC_ANALYSTS})
+
+
+@app.route("/api/assign/<alert_id>", methods=["POST"])
+def api_assign(alert_id):
+    """Assign an alert to an analyst, or unassign it with an empty value."""
+    alert = get_alert_or_404(alert_id)
+    if not alert:
+        return jsonify({"error": "alert_not_found"}), 404
+    payload = request.get_json(silent=True) or {}
+    analyst = str(payload.get("assigned_to", "")).strip()
+    if len(analyst) > MAX_ANALYST_NAME:
+        return jsonify({"error": "analyst_name_too_long"}), 400
+    previous = alert.assigned_to or ""
+    alert.assigned_to = analyst
+    alert.updated_at = now_string()
+    if analyst and analyst != previous:
+        description = f"Case assigned to {analyst}." if not previous else f"Case reassigned from {previous} to {analyst}."
+        event_name = "case assigned"
+    elif not analyst and previous:
+        description = f"Case unassigned from {previous}."
+        event_name = "case unassigned"
+    else:
+        description = f"Assignment unchanged ({analyst or 'unassigned'})."
+        event_name = "assignment unchanged"
+    add_timeline_pending(alert.alert_id, event_name, description)
+    db.session.commit()
+    return jsonify({"message": "Assignment updated.", "alert": alert.to_dict()})
+
+
+def workload_by_analyst():
+    """Return open and total case counts grouped by assigned analyst."""
+    rows = (
+        db.session.query(
+            Alert.assigned_to,
+            func.count(Alert.id),
+            func.sum(case((Alert.status.in_(OPEN_STATUSES), 1), else_=0)),
+        )
+        .group_by(Alert.assigned_to)
+        .all()
+    )
+    assigned = []
+    unassigned_open = 0
+    unassigned_total = 0
+    for analyst, total, open_count in rows:
+        open_count = int(open_count or 0)
+        if not analyst:
+            unassigned_open = open_count
+            unassigned_total = int(total or 0)
+            continue
+        assigned.append({"analyst": analyst, "open": open_count, "total": int(total or 0)})
+    assigned.sort(key=lambda item: (-item["open"], item["analyst"]))
+    return {
+        "assigned": assigned,
+        "unassigned_open": unassigned_open,
+        "unassigned_total": unassigned_total,
+    }
+
+
 @app.route("/api/stats")
 def api_stats():
     """Return dashboard statistics and reporting distributions."""
@@ -453,6 +530,7 @@ def api_stats():
             "top_5_source_ips": [{"source_ip": ip, "count": count} for ip, count in top_ips],
             "alert_count_by_type": {key: count for key, count in by_type},
             "mitre_tactic_distribution": {key or "Unclassified": count for key, count in tactic_distribution},
+            "workload_by_analyst": workload_by_analyst(),
             "latest_10_alerts": [alert.to_dict() for alert in latest],
         }
     )
@@ -561,6 +639,7 @@ def api_shift_report():
                     "alert_type": alert.alert_type,
                     "source_ip": alert.source_ip,
                     "timestamp": alert.timestamp,
+                    "assigned_to": alert.assigned_to or "Unassigned",
                 }
             )
         if alert.closed_at and (parse_datetime(alert.closed_at) or datetime.min) >= shift_start:

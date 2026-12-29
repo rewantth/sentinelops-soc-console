@@ -1719,3 +1719,66 @@ footer {
         color: #111827 !important;
     }
 }
+
+/* Analyst assignment and workload */
+.muted-text {
+    color: var(--text-muted);
+    font-style: italic;
+}
+
+.workload-list {
+    display: grid;
+    gap: 12px;
+    margin-top: 6px;
+}
+
+.workload-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 12px;
+    align-items: center;
+    font-size: 13px;
+}
+
+.workload-row > span {
+    color: var(--text-muted);
+}
+
+.workload-row strong {
+    color: var(--cyan);
+}
+
+.workload-row small {
+    grid-column: 1 / -1;
+    color: var(--text-muted);
+    font-size: 11px;
+}
+
+.workload-row.unassigned strong {
+    color: var(--text-muted);
+}
+
+.workload-bar {
+    grid-column: 1 / -1;
+    height: 8px;
+    background: rgba(138, 164, 178, 0.14);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.workload-bar i {
+    display: block;
+    height: 100%;
+    background: var(--cyan);
+    box-shadow: 0 0 16px currentColor;
+}
+
+.workload-row.unassigned .workload-bar i {
+    background: var(--text-muted);
+    box-shadow: none;
+}
+
+#assigneeFilter,
+#assignSelect {
+    min-width: 150px;
+}
