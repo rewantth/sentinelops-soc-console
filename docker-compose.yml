@@ -1,0 +1,18 @@
+services:
+  sentinelops:
+    build: .
+    image: sentinelops-soc-console:latest
+    ports:
+      - "5000:5000"
+    environment:
+      # Add your VirusTotal key here to enable live IP reputation lookups.
+      # Leave it unset to use the safe no-key fallback.
+      VIRUSTOTAL_API_KEY: ${VIRUSTOTAL_API_KEY:-}
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-production}
+      ANALYST_NAME: ${ANALYST_NAME:-SOC Analyst}
+    volumes:
+      - sentinelops-data:/data
+    restart: unless-stopped
+
+volumes:
+  sentinelops-data:

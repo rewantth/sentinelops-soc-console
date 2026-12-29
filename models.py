@@ -1,6 +1,3 @@
-# FEATURE ADDED: MTTD / MTTR Metrics
-# FEATURE ADDED: Response Playbook Checklist
-
 from datetime import datetime
 
 from database import db

@@ -1,91 +1,52 @@
-<!-- FEATURE ADDED: MTTD / MTTR Metrics -->
-<!-- FEATURE ADDED: Alert Correlation Engine -->
-<!-- FEATURE ADDED: Shift Handoff Report -->
-<!-- FEATURE ADDED: Response Playbook Checklist -->
-<!-- FEATURE ADDED: Sigma Rule Generator -->
+# SentinelOps: SOC alert triage and investigation console
 
-# SentinelOps — SOC Alert Triage & Investigation Console
+![CI](https://github.com/rewantth/sentinelops-soc-console/actions/workflows/ci.yml/badge.svg)
 
-**Author:** Rewantth Babh Vadlakonda  
+**Author:** Rewantth Babh Vadlakonda
 **LinkedIn:** https://www.linkedin.com/in/rewantth-babh
 
-## Project Summary
+SentinelOps is a full-stack web app that walks through the daily work of a SOC analyst: triaging alerts, mapping them to MITRE ATT&CK, enriching source IPs, writing case notes, and closing out investigations. Every alert is synthetic and generated locally. There is no offensive code, no malware, and no real attack traffic, so it is safe to run anywhere.
 
-SentinelOps is a full-stack cybersecurity dashboard that simulates SOC alert triage, enrichment, MITRE ATT&CK mapping, analyst notes, case status tracking, and investigation reporting using safe simulated alerts. It is designed as a resume-ready defensive blue-team portfolio project and does not include offensive functionality, malware, or harmful payloads.
+The interface is a single page split into focused workspaces. Picking a module from the sidebar swaps the whole view instead of stacking every panel on one screen.
 
-The frontend now uses a focused workspace model: each sidebar selection opens a dedicated full-screen SOC module instead of showing every major section at once.
+## What it does
 
-## Features
+- Generates realistic but safe SOC alert logs and ingests them into SQLite
+- Serves a Flask + SQLAlchemy API behind a single-page dashboard
+- Filters the alert queue by severity, status, type, source IP, destination IP, or alert ID
+- Maps each alert type to a MITRE ATT&CK tactic and technique
+- Enriches source IPs through VirusTotal when a key is set, with a clean fallback when it is not
+- Stores analyst notes, investigation summaries, and a per-case timeline
+- Moves cases through new, investigating, escalated, and closed, stamping the close time
+- Tracks mean time to detect and mean time to respond from real status changes
+- Correlates related alerts by source IP, tactic, and type, and flags likely coordinated activity
+- Builds an eight-hour shift handoff report
+- Walks a per-alert incident response playbook with saved progress
+- Generates a Sigma-style detection rule from any alert
+- Exports a full investigation as JSON
+- Charts severity, status, and tactic distributions with Chart.js
 
-- Simulated alert generation with realistic safe SOC logs
-- JSON alert ingestion into SQLite
-- Flask API backend with SQLAlchemy models
-- Single-page alert queue dashboard
-- Severity, status, alert type, and search filtering
-- MITRE ATT&CK classification workflow
-- VirusTotal IP enrichment workflow with safe no-key fallback
-- Analyst notes and investigation summary tracking
-- Case status workflow from new to closed
-- Case timeline with second-level timestamps
-- Second-by-second live SOC clock
-- Relative alert age updates every second
-- Live simulated alert feed
-- Start/Pause live simulation mode that creates a safe alert every 5 seconds
-- Chart.js statistics and reporting panels
-- Investigation export as JSON
-- Dark cinematic cybersecurity UI
+## Workspace modules
 
-## Workspace Modules
-
-- Command Center
-- Live Alert Feed
-- Case Queue
-- Investigation War Room
-- Threat Market View
-- MITRE Heatmap
-- Threat Intel Lookup
-- Detection Lab
-- Case Reports
-- Analyst Profile
-
-Each module opens as its own full-screen workspace with active sidebar highlighting, reducing clutter while preserving the full SOC workflow.
-
-## v2.0 Features
-
-- **MTTD / MTTR metrics:** Tracks status transitions and reports mean time to detect and respond in Command Center metrics.
-- **Alert correlation engine:** Finds related alerts by source IP, MITRE tactic, and alert type with coordinated-attack indicators.
-- **Shift handoff report:** Generates a print-ready eight-hour SOC handoff report for analyst continuity.
-- **Response playbook checklist:** Provides per-alert incident response steps with persisted completion progress.
-- **Sigma rule generator:** Produces simulated Sigma YAML from selected alerts in the Detection Engineering Lab.
+Command Center, Live Alert Feed, Case Queue, Investigation War Room, Threat Market View, MITRE Heatmap, Threat Intel Lookup, Detection Lab, Case Reports, and Analyst Profile. Each opens as its own full-screen view with the active module highlighted in the sidebar.
 
 ## Threat Market View
 
-Threat Market View uses a market-terminal inspired visualization style to represent SOC alert volatility, case pressure, threat movement, and investigation workload. These are cybersecurity/SOC visualizations, not finance features.
+This module borrows the look of a trading terminal to show alert volatility, case pressure, and investigation workload. It includes a ticker tape, a candlestick-style volatility monitor, a workload-derived threat index, a case pressure board, sparklines, and a live movement feed. These are SOC visualizations dressed in market styling, not finance features, and the numbers are simulated for the demo.
 
-This workspace includes:
-
-- Threat ticker tape for simulated alert activity
-- Candlestick-style Alert Volatility Monitor
-- Threat Volatility Index from alert workload conditions
-- Case Pressure Board by severity and status
-- Mini sparklines for alert and investigation movement
-- Live Threat Movement Feed
-
-Disclaimer: Threat Volatility Index and candlestick-style alert activity are simulated portfolio metrics, not real-world financial or production security scoring systems.
-
-
-## Tech Stack
+## Tech stack
 
 | Layer | Technology |
 | --- | --- |
 | Backend | Python, Flask |
 | Database | SQLite, SQLAlchemy, Flask-SQLAlchemy |
-| Data Generation | Faker |
+| Data generation | Faker |
 | Enrichment | requests, python-dotenv |
 | Frontend | HTML, CSS, JavaScript |
 | Charts | Chart.js |
+| Serving | gunicorn (in Docker) |
 
-## Setup Instructions
+## Running it locally
 
 ```bash
 python3 -m venv venv
@@ -96,84 +57,83 @@ python ingest_alerts.py
 python app.py
 ```
 
-Open:
+Then open http://127.0.0.1:5000.
 
-```text
-http://127.0.0.1:5000
-```
-
-If port `5000` is busy:
+If port 5000 is taken:
 
 ```bash
 PORT=5001 python app.py
 ```
 
-## VirusTotal Setup
+To turn off Flask debug mode, set `FLASK_DEBUG=0`.
 
-Create a `.env` file:
+## Running it with Docker
+
+```bash
+docker compose up --build
+```
+
+The container seeds the database on first boot, then serves the app with gunicorn on http://127.0.0.1:5000. Alerts persist in a named volume across restarts. Pass your VirusTotal key through the environment if you want live enrichment:
+
+```bash
+VIRUSTOTAL_API_KEY=your_api_key_here docker compose up --build
+```
+
+## VirusTotal enrichment
+
+IP enrichment is optional. Without a key the app returns a clear message and keeps working:
+
+```text
+VirusTotal API key not configured. Create a .env file and add VIRUSTOTAL_API_KEY=your_api_key_here to enable live IP reputation checks.
+```
+
+To enable it, copy `.env.example` to `.env` and set your key:
 
 ```bash
 VIRUSTOTAL_API_KEY=your_api_key_here
 ```
 
-The project still works without an API key. Without a key, SentinelOps returns a professional fallback message:
+## Tests
 
-```text
-VirusTotal API key not configured. Add VIRUSTOTAL_API_KEY to enable live IP reputation checks.
+```bash
+pip install -r requirements-dev.txt
+pytest
 ```
 
-## API Endpoints
+The suite runs against an isolated temporary database and never makes outbound calls. It covers every API route plus the timestamp, duration, and Sigma-keyword helpers. GitHub Actions runs it on Python 3.11 and 3.12 and builds the Docker image on every push.
+
+## API
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| GET | `/api/alerts` | Return alerts with severity, status, type, and search filters |
-| GET | `/api/alerts/<alert_id>` | Return full details for one alert |
+| GET | `/api/health` | Liveness check with database status and alert count |
+| GET | `/api/alerts` | Alerts with severity, status, type, and search filters |
+| GET | `/api/alerts/<alert_id>` | Full details for one alert |
 | POST | `/api/classify/<alert_id>` | Save MITRE ATT&CK tactic, technique, and description |
-| POST | `/api/enrich/<alert_id>` | Run VirusTotal enrichment or no-key fallback |
-| POST | `/api/update_status/<alert_id>` | Update alert status and set `closed_at` when closed |
+| POST | `/api/enrich/<alert_id>` | Run VirusTotal enrichment or the no-key fallback |
+| POST | `/api/update_status/<alert_id>` | Update status and set `closed_at` when closed |
 | POST | `/api/update_notes/<alert_id>` | Save analyst notes and investigation summary |
-| GET | `/api/stats` | Return metrics, distributions, top IPs, and latest alerts |
-| GET | `/api/timeline/<alert_id>` | Return case timeline events |
-| GET | `/api/export/<alert_id>` | Return investigation export as JSON |
+| GET | `/api/stats` | Metrics, distributions, top IPs, and latest alerts |
+| GET | `/api/timeline/<alert_id>` | Case timeline events |
+| GET | `/api/export/<alert_id>` | Investigation export as JSON |
 | POST | `/api/simulate_alert` | Create one new safe simulated alert for live mode |
-| GET | `/api/alerts/correlated/<alert_id>` | Return related alerts and coordinated-attack indicator |
-| GET | `/api/reports/shift` | Generate eight-hour shift handoff report JSON |
-| GET | `/api/playbook/<alert_id>` | Return response playbook steps and completion status |
-| POST | `/api/playbook/<alert_id>/<step_index>` | Toggle a playbook step for an alert |
-| GET | `/api/sigma/<alert_id>` | Generate simulated Sigma YAML for a selected alert |
+| GET | `/api/alerts/correlated/<alert_id>` | Related alerts and the coordinated-activity flag |
+| GET | `/api/reports/shift` | Eight-hour shift handoff report |
+| GET | `/api/playbook/<alert_id>` | Playbook steps and completion status |
+| POST | `/api/playbook/<alert_id>/<step_index>` | Toggle a playbook step |
+| GET | `/api/sigma/<alert_id>` | Sigma-style detection rule for an alert |
 
-## Real SOC Workflow Mapping
+## How it maps to real SOC work
 
-- **Alert ingestion:** `generate_alerts.py` creates safe JSON alerts and `ingest_alerts.py` stores them in SQLite.
-- **Triage:** Analysts filter by severity, status, type, source IP, destination IP, or alert ID.
-- **Enrichment:** Source IPs can be checked through VirusTotal when an API key is configured.
-- **Classification:** Alert types map to MITRE ATT&CK tactics and techniques.
-- **Investigation:** Analysts document notes and summaries in the investigation panel.
-- **Escalation:** Cases can be moved through new, investigating, escalated, and closed states.
-- **Closure:** Closed cases receive a `closed_at` timestamp and timeline event.
-- **Reporting:** Stats, charts, timeline events, and investigation export demonstrate reporting workflow.
+`generate_alerts.py` creates the safe JSON feed and `ingest_alerts.py` loads it into SQLite, standing in for alert ingestion. From there the workflow follows triage, enrichment, classification, investigation notes, escalation through the status states, closure with a timestamp, and reporting through the stats, timeline, and export endpoints.
 
-## Resume Value
+## What I'd add next
 
-This project demonstrates:
+- Analyst login and role-based access
+- WebSocket push for live alerts instead of polling
+- PDF export of investigation reports
+- A simulated Splunk or Elastic integration
 
-- Flask backend development
-- SQLite database integration with SQLAlchemy
-- REST API design
-- Security dashboard development
-- MITRE ATT&CK mapping
-- Simulated SOC workflow understanding
-- Analyst documentation workflow
-- Case timeline and investigation reporting
-- Cybersecurity UI/UX design
-- Safe defensive security engineering
+## License
 
-## Future Improvements
-
-- Authentication
-- Role-based analyst access
-- WebSocket live alerts
-- PDF report export
-- Sigma rule generation
-- Docker support
-- Splunk/Elastic integration simulation
+MIT. See [LICENSE](LICENSE).
