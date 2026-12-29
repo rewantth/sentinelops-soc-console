@@ -1,6 +1,3 @@
-# FEATURE ADDED: MTTD / MTTR Metrics
-# FEATURE ADDED: Response Playbook Checklist
-
 from datetime import datetime
 
 from database import db
@@ -27,6 +24,7 @@ class Alert(db.Model):
     severity = db.Column(db.String(20), nullable=False, index=True)
     raw_log = db.Column(db.Text, nullable=False)
     status = db.Column(db.String(30), nullable=False, default="new", index=True)
+    assigned_to = db.Column(db.String(120), nullable=False, default="", index=True)
     analyst_notes = db.Column(db.Text, default="")
     investigation_summary = db.Column(db.Text, default="")
     mitre_tactic = db.Column(db.String(120), default="")
@@ -50,6 +48,7 @@ class Alert(db.Model):
             "severity": self.severity,
             "raw_log": self.raw_log,
             "status": self.status,
+            "assigned_to": self.assigned_to or "",
             "analyst_notes": self.analyst_notes or "",
             "investigation_summary": self.investigation_summary or "",
             "mitre_tactic": self.mitre_tactic or "",
